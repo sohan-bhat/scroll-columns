@@ -1,4 +1,4 @@
-"""Cut an unrolled scroll into one tifxyz mesh and one image per text column."""
+"""Cut an unrolled scroll into one tifxyz mesh and one image per text column and number every line."""
 import argparse
 import csv
 import json
@@ -11,6 +11,7 @@ import tifffile
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
 import find
+import lines
 import strip
 
 Image.MAX_IMAGE_PIXELS = None
@@ -100,8 +101,21 @@ def window(col, size, mm):
     return x0, x1, (x >= a + s * y) & (x < b + t * y)
 
 
-def cut_mesh(col, recs, size, cell, folder, name, extra):
-    """Write the part of the strip between two gap lines as one tifxyz mesh and return the cells kept."""
+def places(out, nr, d, count, cell):
+    """Return the scan position of the first, middle and last papyrus cell on every line."""
+    got = []
+    for j in range(1, count + 1):
+        r, c = np.where((nr == j) & (np.abs(d) <= cell) & np.isfinite(out[0]))
+        k = np.argsort(c)
+        got.append([round(float(v), 1) for t in (0, len(c) // 2, len(c) - 1) for v in out[:, r[k[t]], c[k[t]]]] if len(c) else [""] * 9)
+    return got
+
+
+def cut_mesh(col, recs, size, cell, folder, name, extra, edge, found, pitch):
+    """Write the part of the strip between two gap lines as one tifxyz mesh and a line number for every mesh cell.
+
+    Returns the cells kept, the cells dropped at jumps and the scan position of every line.
+    """
     x0, x1, inside = window(col, size, cell)
     out = np.full((3, size[0], x1 - x0), np.nan, "f4")
     for r in recs:
@@ -118,9 +132,14 @@ def cut_mesh(col, recs, size, cell, folder, name, extra):
     out[:, :, :-1][:, jump] = np.nan
     v = np.isfinite(out[0])
     if not v.any():
-        return 0, 0
+        return 0, 0, [[""] * 9] * len(found[1])
+    gx, gy = np.arange(x0, x1)[None] * cell, np.arange(size[0])[:, None] * cell
+    nr, d = lines.number(gx, gy, size[0] * cell, *edge, found, pitch)
+    at = places(out, nr, d, len(found[1]), cell)
     rows, cols = np.where(v.any(1))[0], np.where(v.any(0))[0]
-    out = out[:, rows[0]: rows[-1] + 1, cols[0]: cols[-1] + 1]
+    q = slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1)
+    out = out[:, q[0], q[1]]
+    tifffile.imwrite(folder.parent.parent / "lines" / f"{name}.tif", (nr * v)[q], compression="zlib")
     folder.mkdir(parents=True, exist_ok=True)
     lo, hi = np.nanmin(out, (1, 2)), np.nanmax(out, (1, 2))
     for k, d in zip("xyz", np.where(np.isfinite(out), out, -1)):
@@ -128,7 +147,7 @@ def cut_mesh(col, recs, size, cell, folder, name, extra):
     meta = dict(format="tifxyz", type="seg", uuid=name, scale=[1 / step, 1 / step],
                 bbox=[lo.tolist(), hi.tolist()], **extra)
     (folder / "meta.json").write_text(json.dumps(meta, indent=1))
-    return int(v.sum()), int(jump.sum())
+    return int(v.sum()), int(jump.sum()), at
 
 
 def font(size):
@@ -154,6 +173,22 @@ def column_image(col, ink, mask, path):
     d.rectangle((20, y, 20 + round(10 / PICTURE), y + 8), fill=255)
     d.text((30 + round(10 / PICTURE), y - 16), "1 cm", fill=255, font=font(32))
     im.save(path)
+    return im, x0 + c[0] - 20, r[0] - 20
+
+
+def line_sheet(drawn, edge, found, height, level, path):
+    """Save a copy of a column image with the line numbers in the margin, bright when above the noise level."""
+    im, x, y = drawn
+    out = Image.new("L", (im.size[0] + 70, im.size[1]), 0)
+    out.paste(im, (70, 0))
+    d = ImageDraw.Draw(out)
+    for n, (r, score) in enumerate(found[1], 1):
+        left = max(edge[0][0] + edge[0][1] * (r - height / 2), x * PICTURE)
+        mid = (edge[0][0] + edge[1][0]) / 2 + (edge[0][1] + edge[1][1]) / 2 * (r - height / 2)
+        py = (r + found[0] * (left - mid)) / PICTURE - y
+        d.text((60, py), str(n), fill=255 if score >= level else 130, font=font(36), anchor="rm")
+        d.line((66, py, 84, py), fill=255 if score >= level else 130, width=3)
+    out.save(path)
 
 
 def banner(cols, ink, mask, path, level, mm=PICTURE):
@@ -221,32 +256,47 @@ def main(argv=None):
         noise = [find.gap_scores(e, w, seed, pool) for seed in range(3)]
         chance = [find.chain(*n, pitch) for n in noise]
     level = float(np.percentile([g[2] for c, _ in chance for g in c], 95))
-    say("cutting columns")
-    pic, pmask = paste(recs, [q[2:] for q in parts], size, cell, PICTURE)
     cols = bounds(gaps, mask, MM)
     used = [l for l, _ in cols[1:]]
+    say("numbering lines")
+    edge = lines.ends(used, mask)
+    with Pool(a.workers) as pool:
+        text, line_mm, faint = lines.find_lines([lines.level(ink / np.float32(255), mask, *q) for q in edge], pool)
+    say(f"line spacing {line_mm:.1f} mm")
+    say("cutting columns")
+    pic, pmask = paste(recs, [q[2:] for q in parts], size, cell, PICTURE)
     sure = sum(g[2] >= level for g in used)
     (out / "images").mkdir(parents=True)
+    (out / "lines").mkdir()
     digits = max(2, len(str(len(cols))))
     table, names = [], [f"column_{i:0{digits}d}" for i in range(1, len(cols) + 1)]
-    counts = [(0, 0)] * len(cols)
+    counts = [(0, 0, [[""] * 9] * len(t[1])) for t in text]
     if not a.no_meshes:
-        work = [(c, recs, size, cell, out / "meshes" / f"{n}.tifxyz", n, dict(column=i, voxel_um=a.voxel_um))
-                for i, (c, n) in enumerate(zip(cols, names), 1)]
+        work = [(c, recs, size, cell, out / "meshes" / f"{n}.tifxyz", n, dict(column=i, voxel_um=a.voxel_um), e, t, line_mm)
+                for i, (c, n, e, t) in enumerate(zip(cols, names, edge, text), 1)]
         with Pool(a.workers) as pool:
             counts = pool.starmap(cut_mesh, work, chunksize=1)
-    for c, name, (cells, jumps) in zip(cols, names, counts):
-        column_image(c, pic, pmask, out / "images" / f"{name}.png")
+    listed = []
+    for i, (c, name, e, t, (cells, jumps, at)) in enumerate(zip(cols, names, edge, text, counts), 1):
+        drawn = column_image(c, pic, pmask, out / "images" / f"{name}.png")
+        if drawn:
+            line_sheet(drawn, e, t, mask.shape[0] * MM, faint, out / "lines" / f"{name}.png")
+        listed += [[i, n, round(q, 2), "yes" if q >= faint else "check", *xyz] for n, ((_, q), xyz) in enumerate(zip(t[1], at), 1)]
         side = lambda g: ["", "", "", ""] if g[2] is None else [round(g[0], 1), round(g[1], 3), round(g[2], 3), "yes" if g[2] >= level else "check"]
         table.append([name, *side(c[0]), *side(c[1]), cells, jumps])
     with (out / "columns.csv").open("w", newline="") as f:
         t = csv.writer(f)
         t.writerow("column,left_mm,left_slant,left_score,left_sure,right_mm,right_slant,right_score,right_sure,cells,jumps".split(","))
         t.writerows(table)
+    with (out / "lines.csv").open("w", newline="") as f:
+        t = csv.writer(f)
+        t.writerow(["column", "line", "score", "sure"] + [f"{p}_{k}" for p in ("first", "middle", "last") for k in "xyz"])
+        t.writerows(listed)
     say("drawing banner")
     banner(cols, pic, pmask, out / "banner.png", level)
     np.savez_compressed(out / "strip.npz", ink=ink, mask=mask, gaps=np.array(gaps), level=level, pitch=pitch)
     print(f"{len(cols)} columns, spacing {pitch:.0f} mm, {sure} of {len(used)} gaps above the noise level {level:.2f}")
+    print(f"{len(listed)} lines, spacing {line_mm:.1f} mm, {sum(r[3] == 'yes' for r in listed)} above the noise level {faint:.2f}")
     print(f"total score {total:.1f}, shuffled rows give {np.mean([t for _, t in chance]):.1f}")
     if sure < len(used):
         print(f"{len(used) - sure} gaps look no better than noise. Check the dashed lines in {out / 'banner.png'}.")
