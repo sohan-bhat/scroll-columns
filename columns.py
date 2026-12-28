@@ -87,3 +87,45 @@ def bounds(gaps, mask, mm):
     # Open ends keep every papyrus cell, because the end columns have no gap line outside.
     lines[0], lines[-1] = (-1e6, 0.0, None, None), (1e6, 0.0, None, None)
     return list(zip(lines[:-1], lines[1:]))
+
+
+def window(col, size, mm):
+    """Return the first and last grid column that the part between two gap lines can touch, and that part."""
+    (a, s, *_), (b, t, *_) = col
+    half = size[0] / 2 * mm
+    x0 = min(size[1], max(0, int((a - abs(s) * half) / mm) - 1))
+    x1 = max(x0, min(size[1], int((b + abs(t) * half) / mm) + 2))
+    y = (np.arange(size[0]) - (size[0] - 1) / 2)[:, None] * mm
+    x = np.arange(x0, x1)[None] * mm
+    return x0, x1, (x >= a + s * y) & (x < b + t * y)
+
+
+def cut_mesh(col, recs, size, cell, folder, name, extra):
+    """Write the part of the strip between two gap lines as one tifxyz mesh and return the cells kept."""
+    x0, x1, inside = window(col, size, cell)
+    out = np.full((3, size[0], x1 - x0), np.nan, "f4")
+    for r in recs:
+        p0, p1 = max(x0, r["x"]), min(x1, r["x"] + r["shape"][1])
+        if p0 >= p1:
+            continue
+        m = strip.read_mesh(r["path"])[0][:, :, p0 - r["x"]: p1 - r["x"]]
+        q = out[:, r["y"]: r["y"] + r["shape"][0], p0 - x0: p1 - x0]
+        q[:] = np.where(np.isfinite(q), q, m)
+    out[:, ~inside] = np.nan
+    step = recs[0]["step"]
+    # A cell loses the point where two joined pieces lie more than three cells apart in the scan.
+    jump = np.linalg.norm(np.diff(out, axis=2), axis=0) > 3 * step
+    out[:, :, :-1][:, jump] = np.nan
+    v = np.isfinite(out[0])
+    if not v.any():
+        return 0, 0
+    rows, cols = np.where(v.any(1))[0], np.where(v.any(0))[0]
+    out = out[:, rows[0]: rows[-1] + 1, cols[0]: cols[-1] + 1]
+    folder.mkdir(parents=True, exist_ok=True)
+    lo, hi = np.nanmin(out, (1, 2)), np.nanmax(out, (1, 2))
+    for k, d in zip("xyz", np.where(np.isfinite(out), out, -1)):
+        tifffile.imwrite(folder / f"{k}.tif", d.astype("f4"), compression="zlib")
+    meta = dict(format="tifxyz", type="seg", uuid=name, scale=[1 / step, 1 / step],
+                bbox=[lo.tolist(), hi.tolist()], **extra)
+    (folder / "meta.json").write_text(json.dumps(meta, indent=1))
+    return int(v.sum()), int(jump.sum())
