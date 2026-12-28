@@ -50,3 +50,50 @@ def line_energy(ink, mask, mm=0.2):
     e = np.where(v > 0.5, np.minimum(hp / np.maximum(loc, 0.25 * mid), 3), 0)
     w = np.clip(loc / mid, 0.2, 1.5) * v
     return e * w, w
+
+
+def shear(a, s, pad):
+    h, w = a.shape
+    o = np.zeros((h, w + 2 * pad), "f4")
+    sh = np.rint(s * (np.arange(h) - (h - 1) / 2)).astype(int)
+    for r in range(h):
+        o[r, pad - sh[r]: pad - sh[r] + w] = a[r]
+    return o
+
+
+def _slant(args):
+    e, w, s, pad, shifts = args
+    h, n0 = e.shape
+    ed = np.linspace(0, h, BLOCKS + 1).astype(int)
+    n, x, f = n0 + 2 * pad, np.arange(pad, pad + n0), int(FLANK / GRID)
+    ce, cw = [np.add.reduceat(shear(a, s, pad), ed[:-1], 0) for a in (e, w)]
+    if shifts is not None:
+        ce, cw = [np.stack([np.roll(r, t) for r, t in zip(a, shifts)]) for a in (ce, cw)]
+    ce, cw = [np.pad(np.cumsum(a, 1), ((0, 0), (1, 0))) for a in (ce, cw)]
+
+    def mean(a, b):
+        a, b = np.clip(a, 0, n), np.clip(b, 0, n)
+        q = cw[:, b] - cw[:, a]
+        return (ce[:, b] - ce[:, a]) / np.maximum(q, 1e-3), q
+
+    best, width = np.full(n0, -9, "f4"), np.zeros(n0, "f4")
+    for wd in WIDTHS:
+        c = int(round(wd / 2 / GRID))
+        (i, qi), (l, _), (r, _) = mean(x - c, x + c), mean(x - c - f, x - c), mean(x + c, x + c + f)
+        full = np.clip(qi / (np.diff(ed)[:, None] * 2 * c), 0, 1)
+        v = np.clip(0.5 * np.minimum(l, r) + 0.25 * (l + r) - i, -0.6, 0.6) * full
+        q = v.sum(0) / np.maximum(full.sum(0), BLOCKS / 4)
+        u = q > best
+        best[u], width[u] = q[u], wd
+    return best, width
+
+
+def gap_scores(e, w, seed=None, pool=None):
+    """Score every place and slant by how much less text a gap holds than both sides.
+
+    With a seed the row bands move sideways by random amounts, which breaks real gaps and gives a noise level.
+    """
+    pad = int(SLANTS.max() * e.shape[0] / 2) + 2
+    shifts = None if seed is None else np.random.default_rng(seed).integers(0, e.shape[1] + 2 * pad, BLOCKS)
+    r = list((pool.map if pool else map)(_slant, [(e, w, s, pad, shifts) for s in SLANTS]))
+    return np.stack([a for a, _ in r]), np.stack([b for _, b in r])
