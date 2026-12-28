@@ -131,6 +131,37 @@ def chain(best, width, pitch, lam=15.0, mu=60.0, tol=0.35, step=2, cost=0.0):
     return out[::-1], total
 
 
+def center(e, w, gaps, reach=5.0, turn=0.06, blur=4.0):
+    """Move every line to where the blurred text strength along the line is lowest.
+
+    A wide blur finds the middle of the gap and a narrow blur steers the line between letters.
+    """
+    h, n = e.shape
+    k = (0, blur / GRID)
+    a = smooth(e, k) / np.maximum(smooth(w, k), 0.05)
+    known = w > 0
+    y = (np.arange(h) - (h - 1) / 2)
+    dx = np.arange(-reach, reach + 0.1, GRID)
+    ds = np.arange(-turn, turn + 1e-6, 0.004)
+    out = []
+    for x, s, q, wd in gaps:
+        best = (np.inf, x, s)
+        for t in s + ds:
+            if abs(t) > 0.16:
+                continue
+            c = np.rint((x + dx[:, None]) / GRID + t * y).astype(int)
+            ok = (c >= 0) & (c < n)
+            c = np.clip(c, 0, n - 1)
+            ok &= known[np.arange(h), c]
+            m = np.where(ok, a[np.arange(h), c], 0).sum(1) / np.maximum(ok.sum(1), h / 4)
+            m += 0.002 * (dx / reach) ** 2 + 0.002 * ((t - s) / turn) ** 2
+            i = int(m.argmin())
+            if m[i] < best[0]:
+                best = (m[i], x + dx[i], t)
+        out.append((float(best[1]), float(best[2]), q, wd))
+    return out
+
+
 def _total(args):
     scores, p, step = args
     return sum(chain(b, w, p, step=step, cost=0.1)[1] for b, w in scores)
