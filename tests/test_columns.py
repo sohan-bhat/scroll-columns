@@ -79,7 +79,7 @@ def test_every_cell_lands_in_exactly_one_column(run):
     assert np.allclose(got[np.lexsort(got.T)], want[np.lexsort(want.T)].astype("f4"), atol=0.01)
 
 
-def test_names_follow_the_grand_prize_rules(run):
+def test_meshes_and_images_share_numbered_names(run):
     folder, _, gaps = run
     names = [m.name for m in sorted((folder / "out/meshes").iterdir())]
     assert names == [f"column_{i:02d}.tifxyz" for i in range(1, len(gaps) + 2)]

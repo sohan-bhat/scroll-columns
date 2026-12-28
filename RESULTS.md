@@ -1,6 +1,6 @@
 # Results
 
-The [2027 Grand Prize](https://scrollprize.org/prizes#2027-grand-prize) takes at most one tifxyz mesh per text column, numbered in winding order, with an image named after each mesh and one numbered banner of the whole scroll. This tool finds the columns in the ink map and writes that folder from any set of unrolled pieces, without a GPU and without hand marked cuts.
+This tool finds the text columns in the ink map of an unrolled scroll and writes one tifxyz mesh per column, numbered in winding order, with an image named after each mesh and one numbered banner of the whole scroll. The input is any set of unrolled pieces, and the tool needs no GPU and no hand marked cuts.
 
 Papyrologists cite a text by column and line. The tool also numbers the lines in every column and links every number to the scan, so `134.7` leads to a place in the scan and any place on the surface leads back to a column and line.
 
@@ -80,8 +80,8 @@ The picture shows equal spacing on the left and this tool on the right at 1/8, 3
 
 ## Earlier work
 
-- phippsrtyler wrote [gp_submission](https://github.com/ScrollPrize/villa/pull/2799), which cuts a surface at places given by hand and checks a Grand Prize folder. jo-tud reported there that columns lean and that a straight cut goes through letters, which led me to leaning lines.
-- jo-tud wrote [vesuvius-gpchain](https://github.com/jo-tud/vesuvius-gpchain), which goes from a fitted surface to a Grand Prize folder with a numbered banner and no hand work. That tool cuts pieces of equal length and does not look for the text columns.
+- phippsrtyler wrote [gp_submission](https://github.com/ScrollPrize/villa/pull/2799), which cuts a surface at places given by hand and checks the finished folder. jo-tud reported there that columns lean and that a straight cut goes through letters, which led me to leaning lines.
+- jo-tud wrote [vesuvius-gpchain](https://github.com/jo-tud/vesuvius-gpchain), which goes from a fitted surface to a folder of numbered pieces with a banner and no hand work. That tool cuts pieces of equal length and does not look for the text columns.
 - [ink-same-winding](https://github.com/kimdooo-a/ink-same-winding), [column-paths](https://github.com/ravehorn/column-paths), [vesuvius-layout-constraints](https://github.com/stantheman0128/vesuvius-layout-constraints) and [sheetlock-unwrap](https://github.com/stantheman0128/sheetlock-unwrap) find gaps in single segments and turn gaps into constraints for the spiral fit.
 - [windvote](https://github.com/Polymindefinitivo/windvote) finds text lines in an ink map and uses the lines to clean the map. nerln cut out the lines of PHerc. 1667 with help from the edition, and [scrollgt](https://github.com/jonmarrs/scrollgt) holds the column places of the same scroll.
 
