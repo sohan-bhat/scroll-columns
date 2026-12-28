@@ -97,3 +97,52 @@ def gap_scores(e, w, seed=None, pool=None):
     shifts = None if seed is None else np.random.default_rng(seed).integers(0, e.shape[1] + 2 * pad, BLOCKS)
     r = list((pool.map if pool else map)(_slant, [(e, w, s, pad, shifts) for s in SLANTS]))
     return np.stack([a for a, _ in r]), np.stack([b for _, b in r])
+
+
+def chain(best, width, pitch, lam=15.0, mu=60.0, tol=0.35, step=2, cost=0.0):
+    """Pick the best row of gaps near the given spacing and return (x mm, slant, score, width mm)."""
+    xs = np.arange(0, best.shape[1], step)
+    q, n, p = best[:, xs] - cost, len(xs), pitch / GRID
+    lo, hi = int(p * (1 - tol) / step), int(p * (1 + tol) / step)
+    d = np.arange(lo, hi + 1)
+    far = -lam / 4 * (d * step / p - 1) ** 2
+    turn = -mu * (SLANTS[:, None] - SLANTS[None]) ** 2
+    f, back = np.full(q.shape, -1e9), np.full(q.shape + (2,), -1)
+    for j in range(n):
+        base = np.zeros(len(SLANTS))
+        if j >= lo:
+            dd = d[d <= j]
+            prev = f[:, j - dd] + far[: len(dd)]
+            bi, bv = prev.argmax(1), prev.max(1)
+            tot = turn + bv
+            ps, tv = tot.argmax(1), tot.max(1)
+            u = tv > 0 if j < hi else np.ones(len(SLANTS), bool)
+            base = np.where(u, tv, 0)
+            back[u, j, 0], back[u, j, 1] = ps[u], j - dd[bi[ps[u]]]
+        f[:, j] = base + q[:, j]
+    tail = max(0, n - hi)
+    s, j = np.unravel_index(f[:, tail:].argmax(), f[:, tail:].shape)
+    j += tail
+    total, out = float(f[s, j]), []
+    while j >= 0:
+        x = xs[j]
+        out.append((x * GRID, float(SLANTS[s]), float(best[s, x]), float(width[s, x])))
+        s, j = back[s, j]
+    return out[::-1], total
+
+
+def _total(args):
+    scores, p, step = args
+    return sum(chain(b, w, p, step=step, cost=0.1)[1] for b, w in scores)
+
+
+def spacing(scores, pool=None):
+    """Return the column spacing in mm that fits all strips of one scroll best, and the fit."""
+    go = pool.map if pool else map
+    small = [(b.astype("f4"), w) for b, w in scores]
+    coarse = PITCHES[::4]
+    t = list(go(_total, [(small, p, 8) for p in coarse]))
+    p = coarse[int(np.argmax(t))]
+    fine = np.arange(p - 4, p + 4.1, 1)
+    t = list(go(_total, [(small, q, 5) for q in fine]))
+    return float(fine[int(np.argmax(t))]), float(max(t))
