@@ -129,3 +129,48 @@ def cut_mesh(col, recs, size, cell, folder, name, extra):
                 bbox=[lo.tolist(), hi.tolist()], **extra)
     (folder / "meta.json").write_text(json.dumps(meta, indent=1))
     return int(v.sum()), int(jump.sum())
+
+
+def font(size):
+    return ImageFont.load_default(size)
+
+
+def picture(ink, mask):
+    """Draw dark ink on light papyrus with black outside."""
+    return np.where(mask, 225 - ink * 0.8, 0).astype("u1")
+
+
+def column_image(col, ink, mask, path):
+    x0, x1, inside = window(col, mask.shape, PICTURE)
+    ink, keep = ink[:, x0:x1], mask[:, x0:x1] & inside
+    if not keep.any():
+        return
+    r, c = np.where(keep.any(1))[0], np.where(keep.any(0))[0]
+    q = slice(r[0], r[-1] + 1), slice(c[0], c[-1] + 1)
+    a = picture(ink[q], keep[q])
+    im = Image.new("L", (a.shape[1] + 40, a.shape[0] + 100), 0)
+    im.paste(Image.fromarray(a), (20, 20))
+    d, y = ImageDraw.Draw(im), a.shape[0] + 50
+    d.rectangle((20, y, 20 + round(10 / PICTURE), y + 8), fill=255)
+    d.text((30 + round(10 / PICTURE), y - 16), "1 cm", fill=255, font=font(32))
+    im.save(path)
+
+
+def banner(cols, ink, mask, path, level, mm=PICTURE):
+    """Draw the whole scroll with column numbers. Solid gap lines beat the noise level, dashed ones do not."""
+    k = max(1, int(np.ceil(ink.shape[1] / 30000)))
+    a = Image.fromarray(picture(ink, mask)).reduce(k)
+    mm, top = mm * k, 90
+    im = Image.new("RGB", (a.size[0], a.size[1] + top), 0)
+    im.paste(a.convert("RGB"), (0, top))
+    d, h = ImageDraw.Draw(im), a.size[1]
+    for i, (l, r) in enumerate(cols, 1):
+        if l[2] is not None:
+            for y in range(0, h, 40):
+                f = lambda v: (l[0] + l[1] * (v - h / 2) * mm) / mm
+                if l[2] >= level or y % 80 == 0:
+                    d.line((f(y), y + top, f(min(y + 40, h)), min(y + 40, h) + top), fill=(230, 60, 40), width=5)
+        a0, b0 = max(l[0], 0), min(r[0], ink.shape[1] * PICTURE)
+        d.text(((a0 + b0) / 2 / mm, 45), str(i), fill=(255, 210, 60), font=font(64), anchor="mm")
+    im.save(path)
+    return im
