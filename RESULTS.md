@@ -32,9 +32,11 @@ All misses in the 2.4 um scan lie on two of 14 segments, w032 and w037. The colu
 | Column spacing found | 79 mm | 75 mm |
 | Columns | 143 | 132 |
 | Gaps above the noise level | 55 of 142 | 46 of 131 |
-| Ink crossed per sure cut, leaning | 6.1 mm | 3.2 mm |
-| Ink crossed at the same place, upright | 9.6 mm | 5.2 mm |
-| Ink crossed at equal spacing | 20.1 mm | 13.9 mm |
+| Ink crossed per cut at equal spacing | 20.1 mm | 13.9 mm |
+| Ink crossed per cut, all gaps | 9.9 mm | 5.2 mm |
+| Same places, upright | 12.7 mm | 7.2 mm |
+| Ink crossed per cut, sure gaps only | 6.1 mm | 3.2 mm |
+| Same places, upright | 9.6 mm | 5.2 mm |
 
 Paris 4 takes about 3 minutes on a 2018 laptop with 6 cores. The reader in the `vesuvius` 0.2.4 package opens all 275 meshes and counts the same cells as `columns.csv`.
 
