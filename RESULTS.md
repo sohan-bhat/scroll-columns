@@ -70,7 +70,7 @@ The picture shows equal spacing on the left and this tool on the right at 1/8, 3
 
 - Most gaps of the torn outer turns do not beat the noise level, so 87 of 142 lines on Paris 4 and 85 of 131 on PHerc. 139 need a look before use. On Paris 4, 30 of the 35 innermost gaps are sure.
 - A wrong or missing gap shifts every number after that place, and I know of no edition to check the numbers of the two whole scrolls.
-- No edition gives line numbers for the two whole scrolls, so only PHerc. 1667 tests the line numbers. Most single lines on both scrolls do not beat the noise level and carry the mark `check` in `lines.csv`.
+- I know of no edition with line numbers for the two whole scrolls, so only PHerc. 1667 tests the line numbers. Most single lines on both scrolls do not beat the noise level and carry the mark `check` in `lines.csv`.
 - The tool also numbers rows in blank margins below the text and in torn areas, because the search keeps an even spacing there.
 - The spacing needs a long strip. On the 37 separate wraps of PHerc. 139 the search gave 55 mm with one ink model and 51 mm with the other, while the joined strip gave a clear 75 mm.
 - On PHerc. 332 the ink map is sparse, and 14 of 32 gaps did not beat the noise level.
