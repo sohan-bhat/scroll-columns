@@ -174,3 +174,83 @@ def banner(cols, ink, mask, path, level, mm=PICTURE):
         d.text(((a0 + b0) / 2 / mm, 45), str(i), fill=(255, 210, 60), font=font(64), anchor="mm")
     im.save(path)
     return im
+
+
+def say(text, start=[None]):
+    start[0] = start[0] or time.time()
+    print(f"{time.time() - start[0]:5.0f} s  {text}", flush=True)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("pieces", help="csv file with a mesh and an ink path per line, left to right in reading order")
+    p.add_argument("out", help="new folder for the meshes, images and the banner")
+    p.add_argument("--voxel-um", type=float, required=True, help="voxel size of the scan the meshes lie on")
+    p.add_argument("--spacing", type=float, help="column spacing in mm, measured when left out")
+    p.add_argument("--no-meshes", action="store_true", help="write only the images and the banner")
+    p.add_argument("--workers", type=int, default=6)
+    a = p.parse_args(argv)
+    listing, out = Path(a.pieces), Path(a.out)
+    if not listing.is_file():
+        stop(f"{listing} does not exist. Give a csv file with a mesh and an ink path per line.")
+    if out.exists() and any(out.iterdir()):
+        stop(f"{out} already holds files. Give a new folder.")
+    rows = [[(listing.parent / c.strip()) for c in r[:2]] for r in csv.reader(listing.open()) if r and not r[0].startswith("#")]
+    for r in rows:
+        for f in r:
+            if not f.exists():
+                stop(f"{f} does not exist. Fix the path in {listing}.")
+    say("joining pieces")
+    recs, size = strip.layout([r[0] for r in rows], a.workers)
+    if len({round(r["step"], 3) for r in recs}) > 1:
+        stop("the meshes have different scales. Resample all meshes to one scale.")
+    cell = recs[0]["step"] * a.voxel_um / 1000
+    say("reading ink maps")
+    with Pool(a.workers) as pool:
+        parts = pool.map(_piece, [(r, q[1], cell) for r, q in zip(recs, rows)], chunksize=1)
+        ink, mask = paste(recs, [q[:2] for q in parts], size, cell, MM)
+        say("measuring text lines")
+        e, w = find.line_energy(ink / 255.0, mask)
+        say("searching gaps")
+        real = find.gap_scores(e, w, pool=pool)
+        pitch, fit = find.spacing([real], pool) if a.spacing is None else (a.spacing, None)
+        say(f"spacing {pitch:.0f} mm")
+        gaps, total = find.chain(*real, pitch)
+        gaps = find.center(e, w, gaps)
+        gaps = find.center(e, w, gaps, reach=3.0, turn=0.012, blur=0.6)
+        noise = [find.gap_scores(e, w, seed, pool) for seed in range(3)]
+        chance = [find.chain(*n, pitch) for n in noise]
+    level = float(np.percentile([g[2] for c, _ in chance for g in c], 95))
+    say("cutting columns")
+    pic, pmask = paste(recs, [q[2:] for q in parts], size, cell, PICTURE)
+    cols = bounds(gaps, mask, MM)
+    used = [l for l, _ in cols[1:]]
+    sure = sum(g[2] >= level for g in used)
+    (out / "images").mkdir(parents=True)
+    digits = max(2, len(str(len(cols))))
+    table, names = [], [f"column_{i:0{digits}d}" for i in range(1, len(cols) + 1)]
+    counts = [(0, 0)] * len(cols)
+    if not a.no_meshes:
+        work = [(c, recs, size, cell, out / "meshes" / f"{n}.tifxyz", n, dict(column=i, voxel_um=a.voxel_um))
+                for i, (c, n) in enumerate(zip(cols, names), 1)]
+        with Pool(a.workers) as pool:
+            counts = pool.starmap(cut_mesh, work, chunksize=1)
+    for c, name, (cells, jumps) in zip(cols, names, counts):
+        column_image(c, pic, pmask, out / "images" / f"{name}.png")
+        side = lambda g: ["", "", "", ""] if g[2] is None else [round(g[0], 1), round(g[1], 3), round(g[2], 3), "yes" if g[2] >= level else "check"]
+        table.append([name, *side(c[0]), *side(c[1]), cells, jumps])
+    with (out / "columns.csv").open("w", newline="") as f:
+        t = csv.writer(f)
+        t.writerow("column,left_mm,left_slant,left_score,left_sure,right_mm,right_slant,right_score,right_sure,cells,jumps".split(","))
+        t.writerows(table)
+    say("drawing banner")
+    banner(cols, pic, pmask, out / "banner.png", level)
+    np.savez_compressed(out / "strip.npz", ink=ink, mask=mask, gaps=np.array(gaps), level=level, pitch=pitch)
+    print(f"{len(cols)} columns, spacing {pitch:.0f} mm, {sure} of {len(used)} gaps above the noise level {level:.2f}")
+    print(f"total score {total:.1f}, shuffled rows give {np.mean([t for _, t in chance]):.1f}")
+    if sure < len(used):
+        print(f"{len(used) - sure} gaps look no better than noise. Check the dashed lines in {out / 'banner.png'}.")
+
+
+if __name__ == "__main__":
+    main()
