@@ -57,7 +57,10 @@ The picture shows equal spacing on the left and this tool on the right at 1/8, 3
 ## Earlier work
 
 - phippsrtyler wrote [gp_submission](https://github.com/ScrollPrize/villa/pull/2799), which cuts a surface at places given by hand and checks a Grand Prize folder. jo-tud reported there that columns lean and that a straight cut goes through letters, which led me to leaning lines.
-- [ink-same-winding](https://github.com/kimdooo-a/ink-same-winding), [column-paths](https://github.com/ravehorn/column-paths) and [vesuvius-layout-constraints](https://github.com/stantheman0128/vesuvius-layout-constraints) find gaps in single segments and turn gaps into constraints for the spiral fit. I did not run a comparison with these tools.
+- jo-tud wrote [vesuvius-gpchain](https://github.com/jo-tud/vesuvius-gpchain), which goes from a fitted surface to a Grand Prize folder with a numbered banner and no hand work. That tool cuts pieces of equal length and does not look for the text columns.
+- [ink-same-winding](https://github.com/kimdooo-a/ink-same-winding), [column-paths](https://github.com/ravehorn/column-paths), [vesuvius-layout-constraints](https://github.com/stantheman0128/vesuvius-layout-constraints) and [sheetlock-unwrap](https://github.com/stantheman0128/sheetlock-unwrap) find gaps in single segments and turn gaps into constraints for the spiral fit.
+
+As of December 27, 2026 I found no other public tool that finds the column gaps along a whole scroll and cuts there. I did not run a comparison with the tools above.
 
 ## Data and licences
 
