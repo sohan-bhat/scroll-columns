@@ -55,6 +55,27 @@ def compare(runs, out, spots=(1 / 8, 3 / 8, 5 / 8, 7 / 8)):
     o.resize((1800, round(o.size[1] * 1800 / o.size[0])), Image.LANCZOS).save(out, quality=85)
 
 
+def sheets(runs, out, spots=(1 / 8, 3 / 8, 5 / 8, 7 / 8), tall=1100):
+    """Put the numbered columns at fixed shares of every scroll side by side."""
+    pics = []
+    for run in runs:
+        files = sorted((run / "lines").glob("*.png"))
+        for at in spots:
+            f = files[int(at * len(files))]
+            im = Image.open(f)
+            im = im.resize((round(im.size[0] * tall / im.size[1]), tall), Image.LANCZOS)
+            r = Image.new("L", (im.size[0], tall + 40), 255)
+            r.paste(im, (0, 40))
+            ImageDraw.Draw(r).text((4, 6), f"{run.name} {f.stem[7:]}", fill=0, font=ImageFont.load_default(24))
+            pics.append(r)
+    o = Image.new("L", (sum(p.size[0] + 12 for p in pics), tall + 40), 255)
+    x = 0
+    for p in pics:
+        o.paste(p, (x, 0))
+        x += p.size[0] + 12
+    o.save(out, quality=88)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("runs", nargs="+", type=Path, help="output folders of columns.py")
@@ -64,6 +85,7 @@ def main():
     for r in a.runs:
         fold(r / "banner.png", a.out / f"{r.name}-banner.jpg")
     compare(a.runs, a.out / "cuts.jpg")
+    sheets(a.runs, a.out / "lines.jpg")
 
 
 if __name__ == "__main__":
