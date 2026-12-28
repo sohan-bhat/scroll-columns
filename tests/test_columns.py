@@ -9,8 +9,10 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import columns
+import lines
 import score
 import strip
+import where
 
 VOXEL_UM, STEP, LEAN, PITCH = 9.6, 20, 0.06, 70.0
 CELL = VOXEL_UM * STEP / 1000
@@ -87,6 +89,25 @@ def test_names_follow_the_grand_prize_rules(run):
     assert [r["column"] + ".tifxyz" for r in table] == names
 
 
+def test_lines_are_counted_from_the_top(run):
+    folder, _, gaps = run
+    rows = list(csv.DictReader((folder / "out/lines.csv").open()))
+    want = len(np.arange(8, 140, 6.5))
+    for c in range(1, len(gaps) + 2):
+        z = [float(r["middle_z"]) * VOXEL_UM / 1000 - 5 for r in rows if r["column"] == str(c)]
+        assert len(z) == want
+        assert np.abs(np.array(z) - np.arange(8, 140, 6.5) - 1.3).max() < 1
+
+
+def test_an_address_leads_to_the_scan_and_back(run):
+    folder, *_ = run
+    rows = list(csv.DictReader((folder / "out/lines.csv").open()))
+    for r in rows[5::40]:
+        c, n, d = where.address(folder / "out", np.array([float(r["middle_" + k]) for k in "xyz"]))
+        assert (c, n) == (int(r["column"]), int(r["line"]))
+        assert d < 1
+
+
 def test_a_full_output_folder_is_kept(run):
     folder, *_ = run
     with pytest.raises(SystemExit, match="already holds files"):
@@ -104,3 +125,11 @@ def test_score_counts_letters_in_the_right_column():
     rows = np.array([[1, 10, 12, 50, 52], [1, 30, 32, 50, 52], [2, 60, 62, 50, 52], [2, 44, 46, 50, 52.0]])
     assert score.score(rows, [(45, 0)], 100) == (3, 1, 4)
     assert score.score(rows, [(40, 0)], 100) == (4, 0, 4)
+
+
+def test_score_counts_letters_with_the_right_line():
+    rows = np.array([[1, 10, 12, 20, 22], [1, 20, 22, 20, 22], [1, 10, 12, 30, 32.0]])
+    edges = [((0.0, 0.0), (50.0, 0.0))]
+    found = [(0.0, [(21.0, 1.0), (31.0, 1.0)])]
+    assert score.address(rows, np.array([2, 2, 3]), edges, found, 10, 100) == (3, 1, 0, 3)
+    assert score.address(rows, np.array([1, 3, 2]), edges, found, 10, 100) == (2, 1, 1, 3)
